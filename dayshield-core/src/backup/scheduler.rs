@@ -144,16 +144,22 @@ async fn scheduler_loop(state: Arc<AppState>) {
         let encrypt = cfg.encrypt;
         let retain = cfg.retain_count;
 
+        // Key derivation is deliberately slow; keep it off the async workers.
         let result = {
-            let p = passphrase.as_deref();
-            create_backup(
-                &state.config_store,
-                None,
-                encrypt,
-                p,
-                &backup_dir,
-                BackupType::Scheduled,
-            )
+            let state = state.clone();
+            let backup_dir = backup_dir.clone();
+            tokio::task::spawn_blocking(move || {
+                create_backup(
+                    &state.config_store,
+                    None,
+                    encrypt,
+                    passphrase.as_deref(),
+                    &backup_dir,
+                    BackupType::Scheduled,
+                )
+            })
+            .await
+            .unwrap_or_else(|e| Err(anyhow::anyhow!("backup task failed: {e}")))
         };
 
         match result {

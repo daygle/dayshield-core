@@ -147,16 +147,20 @@ pub async fn create_handler(
     }
 
     let backup_dir = PathBuf::from(DEFAULT_BACKUP_DIR);
-    let passphrase = req.passphrase.as_deref().map(String::from);
 
-    let (path, meta) = create_backup(
-        &state.config_store,
-        req.subsystems,
-        req.encrypt,
-        passphrase.as_deref(),
-        &backup_dir,
-        BackupType::Manual,
-    )
+    // Key derivation is deliberately slow; keep it off the async workers.
+    let (path, meta) = tokio::task::spawn_blocking(move || {
+        create_backup(
+            &state.config_store,
+            req.subsystems,
+            req.encrypt,
+            req.passphrase.as_deref(),
+            &backup_dir,
+            BackupType::Manual,
+        )
+    })
+    .await
+    .map_err(|e| BackupApiError::StorageError(anyhow::anyhow!("backup task failed: {e}")))?
     .map_err(BackupApiError::StorageError)?;
 
     let filename = path
@@ -315,12 +319,17 @@ pub async fn restore_handler(
         .transpose()
         .map_err(BackupApiError::ValidationFailed)?;
 
-    let meta = restore_backup(
-        &state.config_store,
-        &body,
-        query.passphrase.as_deref(),
-        subsystems_filter,
-    )
+    // Key derivation is deliberately slow; keep it off the async workers.
+    let meta = tokio::task::spawn_blocking(move || {
+        restore_backup(
+            &state.config_store,
+            &body,
+            query.passphrase.as_deref(),
+            subsystems_filter,
+        )
+    })
+    .await
+    .map_err(|e| BackupApiError::StorageError(anyhow::anyhow!("restore task failed: {e}")))?
     .map_err(BackupApiError::StorageError)?;
 
     info!(

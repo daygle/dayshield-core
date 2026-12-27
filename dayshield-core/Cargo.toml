@@ -58,7 +58,7 @@ axum-server = { version = "0.7", features = ["tls-rustls"] }
 rustls-pemfile = "2"
 
 # Authentication subsystem
-argon2 = "0.5"
+argon2 = "0.6"
 jsonwebtoken = { version = "10", features = ["rust_crypto"] }
 
 # Email / SMTP notifications

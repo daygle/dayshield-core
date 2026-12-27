@@ -268,9 +268,15 @@ fn gateway_default_weight() -> u8 {
 /// - Non-empty.
 /// - At most 15 bytes (Linux `IFNAMSIZ - 1`).
 /// - Only alphanumeric characters, hyphens (`-`), underscores (`_`), dots (`.`).
+/// - No leading hyphen: names are passed as command arguments, where `-x` would
+///   be read as an option.
+/// - Not `.` or `..`, which the kernel also rejects.
 pub fn is_valid_interface_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 15
+        && !name.starts_with('-')
+        && name != "."
+        && name != ".."
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')

@@ -353,6 +353,16 @@ pub async fn apply_interface_with_ipv6(
         return Err(InterfaceError::ParentInterfaceWithoutVlan(name.clone()));
     }
 
+    // Parsed up front so a bad gateway is rejected before anything is changed.
+    let gateway = config
+        .gateway
+        .as_deref()
+        .map(|gw| {
+            gw.parse::<std::net::IpAddr>()
+                .map_err(|_| InterfaceError::ApplyFailed(format!("invalid gateway IP {gw:?}")))
+        })
+        .transpose()?;
+
     info!(
         name = %name,
         enabled = config.enabled,
@@ -481,20 +491,21 @@ pub async fn apply_interface_with_ipv6(
                 remove_stale_static_addresses(config, ipv6_enabled).await;
 
                 // Apply static default gateway if configured.
-                if let Some(gw_ip) = &config.gateway {
-                    if !ipv6_enabled && gw_ip.contains(':') {
+                if let Some(gw_ip) = gateway {
+                    if !ipv6_enabled && gw_ip.is_ipv6() {
                         return Err(InterfaceError::ApplyFailed(
                             "IPv6 gateway requires system ipv6Enabled".to_string(),
                         ));
                     }
                     info!(name = %name, gateway = %gw_ip, "interfaces: applying static default route");
-                    if gw_ip.contains(':') {
+                    let gw_arg = gw_ip.to_string();
+                    if gw_ip.is_ipv6() {
                         run_ip(&[
-                            "-6", "route", "replace", "default", "via", gw_ip, "dev", name,
+                            "-6", "route", "replace", "default", "via", &gw_arg, "dev", name,
                         ])
                         .await?;
                     } else {
-                        run_ip(&["route", "replace", "default", "via", gw_ip, "dev", name]).await?;
+                        run_ip(&["route", "replace", "default", "via", &gw_arg, "dev", name]).await?;
                     }
                 }
             }
@@ -825,6 +836,10 @@ async fn flush_ipv4_global_addresses(name: &str) {
 }
 
 pub(crate) async fn teardown_interface_runtime(name: &str) {
+    if !is_valid_interface_name(name) {
+        warn!(name = ?name, "interfaces: skipping teardown of invalid interface name");
+        return;
+    }
     stop_pppoe(name).await;
     remove_pppoe_config(name).await;
     stop_dhcp_client(name).await;
@@ -1092,6 +1107,13 @@ async fn stop_dhcp6_pd_client(name: &str) {
 /// a `track_interface` LAN interface managed exclusively by DayShield) then
 /// adds the new address.
 async fn assign_ipv6_address_exclusive(name: &str, cidr: &str) -> Result<(), InterfaceError> {
+    if !is_valid_interface_name(name) {
+        return Err(InterfaceError::InvalidName(name.to_string()));
+    }
+    if !is_valid_cidr(cidr) {
+        return Err(InterfaceError::InvalidCIDR(cidr.to_string()));
+    }
+
     // Remove all existing global-scope IPv6 addresses.
     let _ = Command::new("ip")
         .args(["-6", "addr", "flush", "dev", name, "scope", "global"])
@@ -1106,6 +1128,10 @@ async fn assign_ipv6_address_exclusive(name: &str, cidr: &str) -> Result<(), Int
 ///
 /// Uses `accept_ra=2` when enabled so RA works even if forwarding is enabled.
 async fn set_ipv6_ra_accept(name: &str, enabled: bool) -> Result<(), InterfaceError> {
+    if !is_valid_interface_name(name) {
+        return Err(InterfaceError::InvalidName(name.to_string()));
+    }
+
     let value = if enabled { "2" } else { "0" };
     let key = format!("net.ipv6.conf.{name}.accept_ra");
     let assignment = format!("{key}={value}");
@@ -1432,6 +1458,33 @@ mod tests {
         let config = iface("bad name!", vec![], true);
         let result = apply_interface(&config).await;
         assert!(matches!(result, Err(InterfaceError::InvalidName(_))));
+    }
+
+    #[tokio::test]
+    async fn apply_interface_rejects_option_like_name() {
+        let config = iface("-r", vec![], true);
+        let result = apply_interface(&config).await;
+        assert!(matches!(result, Err(InterfaceError::InvalidName(_))));
+    }
+
+    #[tokio::test]
+    async fn apply_interface_rejects_invalid_gateway() {
+        let mut config = iface("nonexistent9", vec![], true);
+        config.gateway = Some("-batch".into());
+        let err = apply_interface(&config).await.unwrap_err();
+        assert!(err.to_string().contains("invalid gateway IP"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn runtime_helpers_reject_option_like_name() {
+        assert!(matches!(
+            set_ipv6_ra_accept("-p", true).await,
+            Err(InterfaceError::InvalidName(_))
+        ));
+        assert!(matches!(
+            assign_ipv6_address_exclusive("-batch", "2001:db8::1/64").await,
+            Err(InterfaceError::InvalidName(_))
+        ));
     }
 
     #[tokio::test]

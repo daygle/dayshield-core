@@ -46,7 +46,7 @@ tar = "0.4"
 flate2 = "1.0"
 sha2 = "0.11"
 zstd = "0.13"
-aes-gcm = "0.10"
+aes-gcm = "0.11"
 rand = "0.10"
 
 # Update artifact signature verification (ed25519 over the SHA256 digest).

@@ -60,10 +60,12 @@ jobs:
           CORE_TOML="dayshield-core/Cargo.toml"
           sed -i -E "s/^version = \"[^\"]+\"/version = \"${{ steps.version.outputs.RELEASE_VERSION }}\"/" "$CORE_TOML"
           grep -E '^version = ' "$CORE_TOML"
+          # Record the new version in Cargo.lock without moving any dependency.
+          cargo +1.100.1 update --workspace
 
       - name: Build core binary
         run: |
-          cargo +1.100.1 build --release -p dayshield-core --target x86_64-unknown-linux-musl
+          cargo +1.100.1 build --release --locked -p dayshield-core --target x86_64-unknown-linux-musl
           mkdir -p release-artifacts
           cp target/x86_64-unknown-linux-musl/release/dayshield-core release-artifacts/
 

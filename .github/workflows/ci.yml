@@ -23,9 +23,9 @@ jobs:
       - name: Set up Rust
         run: rustup toolchain install
 
-      # Cargo.lock is not committed, so this resolves current dependencies.
       - name: Cache dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build and test
-        run: cargo test --workspace
+        # --locked fails if Cargo.lock is out of step with Cargo.toml.
+        run: cargo test --workspace --locked

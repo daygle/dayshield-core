@@ -124,4 +124,18 @@ mod tests {
     fn short_blob_returns_error() {
         assert!(decrypt(b"tooshort", "pass").is_err());
     }
+
+    /// Backups written by earlier releases (aes-gcm 0.10) must stay restorable
+    /// after a dependency upgrade.
+    #[test]
+    fn decrypts_backups_from_earlier_releases() {
+        use base64::Engine;
+        let blob = base64::engine::general_purpose::STANDARD
+            .decode("4hxqEvADRNDWlj3tzLpqlBRZPJ6Vc+zurvi8hreUzjCQpP2Q11OpDloxXnkKDOjFEj5tmhFNuRAwpNSkVEv3VMfEDjg=")
+            .unwrap();
+        assert_eq!(
+            decrypt(&blob, "hunter2").unwrap(),
+            b"DayShield backup payload"
+        );
+    }
 }

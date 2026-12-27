@@ -80,7 +80,7 @@ fn allows_query_token(path: &str) -> bool {
 fn token_from_header(req: &Request) -> Option<String> {
     let value = req.headers().get(header::AUTHORIZATION)?.to_str().ok()?;
     let mut parts = value.split_ascii_whitespace();
-    if !parts.next()?.eq_ignore_ascii_case("Bearer") || parts.next().is_none() {
+    if !parts.next()?.eq_ignore_ascii_case("Bearer") {
         return None;
     }
     let token = parts.next()?;

@@ -16,13 +16,13 @@
 //! routes are managed by `dhclient` / `pppd` respectively.  This engine only
 //! writes routes for gateways that have an explicit `gateway_ip`.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, net::IpAddr};
 
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 use tracing::{debug, info, warn};
 
-use crate::config::models::Gateway;
+use crate::config::models::{is_valid_interface_name, Gateway};
 
 // ---------------------------------------------------------------------------
 // Status type
@@ -130,11 +130,13 @@ fn dedupe_kernel_gateways(gateways: Vec<KernelGateway>) -> Vec<KernelGateway> {
 ///
 /// # Errors
 ///
-/// Returns an error string if the `ip route` command cannot be spawned or
-/// exits with a non-zero status.
+/// Returns an error string if the gateway IP or interface name is invalid, or
+/// if the `ip route` command cannot be spawned or exits with a non-zero status.
 pub async fn apply_gateway_with_ipv6(gw: &Gateway, ipv6_enabled: bool) -> Result<(), String> {
     let ip = match &gw.gateway_ip {
-        Some(ip) => ip,
+        Some(ip) => ip
+            .parse::<IpAddr>()
+            .map_err(|_| format!("invalid gateway IP {ip:?}"))?,
         None => {
             debug!(
                 name = %gw.name,
@@ -143,7 +145,11 @@ pub async fn apply_gateway_with_ipv6(gw: &Gateway, ipv6_enabled: bool) -> Result
             return Ok(());
         }
     };
-    let is_ipv6 = ip.contains(':');
+    if !is_valid_interface_name(&gw.interface) {
+        return Err(format!("invalid gateway interface {:?}", gw.interface));
+    }
+    let is_ipv6 = ip.is_ipv6();
+    let ip = ip.to_string();
     if is_ipv6 && !ipv6_enabled {
         return Err("IPv6 gateway requires system ipv6Enabled".to_string());
     }
@@ -158,7 +164,7 @@ pub async fn apply_gateway_with_ipv6(gw: &Gateway, ipv6_enabled: bool) -> Result
                     "del",
                     "default",
                     "via",
-                    ip,
+                    &ip,
                     "dev",
                     &gw.interface,
                 ])
@@ -166,7 +172,7 @@ pub async fn apply_gateway_with_ipv6(gw: &Gateway, ipv6_enabled: bool) -> Result
                 .await;
         } else {
             let _ = Command::new("ip")
-                .args(["route", "del", "default", "via", ip, "dev", &gw.interface])
+                .args(["route", "del", "default", "via", &ip, "dev", &gw.interface])
                 .output()
                 .await;
         }
@@ -188,7 +194,7 @@ pub async fn apply_gateway_with_ipv6(gw: &Gateway, ipv6_enabled: bool) -> Result
             "replace",
             "default",
             "via",
-            ip,
+            &ip,
             "dev",
             &gw.interface,
         ]);
@@ -198,7 +204,7 @@ pub async fn apply_gateway_with_ipv6(gw: &Gateway, ipv6_enabled: bool) -> Result
             "replace",
             "default",
             "via",
-            ip,
+            &ip,
             "dev",
             &gw.interface,
         ]);
@@ -222,11 +228,16 @@ pub async fn apply_gateway_with_ipv6(gw: &Gateway, ipv6_enabled: bool) -> Result
 /// Probe a single IP address with one ICMP ping (2-second timeout).
 ///
 /// Returns [`GatewayState::Online`] if the ping succeeds,
-/// [`GatewayState::Offline`] otherwise.
+/// [`GatewayState::Offline`] otherwise.  Returns [`GatewayState::Unknown`]
+/// without probing if `ip` is not a valid IP address.
 pub async fn probe_gateway(ip: &str) -> GatewayState {
-    let program = if ip.contains(':') { "ping6" } else { "ping" };
+    let Ok(ip) = ip.parse::<IpAddr>() else {
+        warn!(ip = ?ip, "gateway: skipping probe of invalid IP address");
+        return GatewayState::Unknown;
+    };
+    let program = if ip.is_ipv6() { "ping6" } else { "ping" };
     match Command::new(program)
-        .args(["-c", "1", "-W", "2", ip])
+        .args(["-c", "1", "-W", "2", &ip.to_string()])
         .output()
         .await
     {
@@ -269,7 +280,40 @@ pub async fn probe_all_gateways(gateways: &[Gateway]) -> Vec<(&Gateway, GatewayS
 
 #[cfg(test)]
 mod tests {
-    use super::{dedupe_kernel_gateways, GatewayState, KernelGateway};
+    use super::{
+        apply_gateway_with_ipv6, dedupe_kernel_gateways, probe_gateway, Gateway, GatewayState,
+        KernelGateway,
+    };
+
+    fn gateway(interface: &str, gateway_ip: &str) -> Gateway {
+        Gateway {
+            name: "WAN_GW".into(),
+            description: None,
+            interface: interface.into(),
+            gateway_ip: Some(gateway_ip.into()),
+            monitor_ip: None,
+            weight: 1,
+            enabled: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn apply_gateway_rejects_values_that_are_not_an_ip_or_interface() {
+        let err = apply_gateway_with_ipv6(&gateway("eth0", "-batch"), true)
+            .await
+            .unwrap_err();
+        assert!(err.contains("invalid gateway IP"), "{err}");
+
+        let err = apply_gateway_with_ipv6(&gateway("-batch", "192.0.2.1"), true)
+            .await
+            .unwrap_err();
+        assert!(err.contains("invalid gateway interface"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn probe_gateway_does_not_probe_invalid_ip() {
+        assert_eq!(probe_gateway("-f").await, GatewayState::Unknown);
+    }
 
     fn kernel_gateway(interface: &str, gateway_ip: Option<&str>) -> KernelGateway {
         KernelGateway {

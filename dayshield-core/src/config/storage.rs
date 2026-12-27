@@ -197,7 +197,7 @@ impl ConfigStore {
             }
             if !is_valid_interface_name(&iface.name) {
                 anyhow::bail!(
-                    "Interface {:?} has an invalid name (must be 1-15 alphanumeric/[-_.] chars)",
+                    "Interface {:?} has an invalid name (must be 1-15 alphanumeric/[-_.] chars, not starting with '-')",
                     iface.name
                 );
             }
@@ -2115,6 +2115,11 @@ mod tests {
         assert!(!is_valid_interface_name("eth 0"));
         assert!(!is_valid_interface_name("eth/0"));
         assert!(!is_valid_interface_name("eth:0"));
+        // Would be parsed as an option by dhclient, wg-quick, ip, ...
+        assert!(!is_valid_interface_name("-r"));
+        assert!(!is_valid_interface_name("--help"));
+        assert!(!is_valid_interface_name("."));
+        assert!(!is_valid_interface_name(".."));
     }
 
     #[test]

@@ -16,7 +16,7 @@ This repository implements the core service that:
 
 ## Requirements
 
-- Rust toolchain pinned in `rust-toolchain.toml` (currently `1.88.0`)
+- Rust toolchain pinned in `rust-toolchain.toml` (currently `1.100.1`)
 - Linux utilities available in the target environment for runtime features:
   - `nftables`
   - `unbound`

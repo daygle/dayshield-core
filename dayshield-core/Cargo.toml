@@ -45,8 +45,8 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 tar = "0.4"
 flate2 = "1.0"
 sha2 = "0.11"
-zstd = "0.13"
-aes-gcm = "0.10"
+zstd = "0.14"
+aes-gcm = "0.11"
 rand = "0.10"
 
 # Update artifact signature verification (ed25519 over the SHA256 digest).
@@ -54,12 +54,14 @@ ed25519-dalek = "2"
 base64 = "0.22"
 
 # TLS for the management HTTPS listener
-axum-server = { version = "0.7", features = ["tls-rustls"] }
+axum-server = { version = "0.9", features = ["tls-rustls"] }
 rustls-pemfile = "2"
+# Named directly so main can install the process-wide crypto provider.
+rustls = "0.23"
 
 # Authentication subsystem
-argon2 = "0.5"
-jsonwebtoken = { version = "10", features = ["rust_crypto"] }
+argon2 = "0.6"
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 
 # Email / SMTP notifications
 lettre = { version = "0.11", features = ["smtp-transport", "rustls-tls", "hostname", "builder"], default-features = false }

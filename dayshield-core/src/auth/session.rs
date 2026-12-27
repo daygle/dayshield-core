@@ -146,10 +146,13 @@ pub fn create_token_with_lifetime(
         exp: now_secs.saturating_add(lifetime_secs),
     };
 
+    let key = EncodingKey::from_secret(key)
+        .map_err(|e| AuthError::StorageError(format!("session key: {e}")))?;
+
     encode(
         &Header::default(), // HS256
         &claims,
-        &EncodingKey::from_secret(key),
+        &key,
     )
     .map_err(|e| AuthError::StorageError(format!("encode JWT: {e}")))
 }
@@ -173,7 +176,9 @@ pub fn validate_token(token: &str, key: &[u8]) -> Result<SessionClaims, AuthErro
     validation.required_spec_claims.insert("exp".to_string());
     validation.required_spec_claims.insert("sub".to_string());
 
-    decode::<SessionClaims>(token, &DecodingKey::from_secret(key), &validation)
+    let key = DecodingKey::from_secret(key).map_err(|_| AuthError::TokenInvalid)?;
+
+    decode::<SessionClaims>(token, &key, &validation)
         .map(|data| data.claims)
         .map_err(|e| {
             use jsonwebtoken::errors::ErrorKind;

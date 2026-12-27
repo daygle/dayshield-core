@@ -16,7 +16,7 @@
 //! information needed for verification is self-contained.
 
 use argon2::{
-    password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    password_hash::{phc::PasswordHash, PasswordHasher, PasswordVerifier},
     Argon2, Params, Version,
 };
 
@@ -65,10 +65,9 @@ pub fn hash_password_with_params(
 
     let argon2 = Argon2::new(argon2::Algorithm::Argon2id, Version::V0x13, params);
 
-    let salt = SaltString::generate(&mut OsRng);
-
+    // Generates a fresh random salt from the OS RNG.
     let hash = argon2
-        .hash_password(password.as_bytes(), &salt)
+        .hash_password(password.as_bytes())
         .map_err(|e| AuthError::StorageError(e.to_string()))?;
 
     Ok(hash.to_string())
@@ -135,5 +134,18 @@ mod tests {
     fn malformed_hash_returns_storage_error() {
         let result = verify_password("pass", "not-a-valid-phc-string");
         assert!(matches!(result, Err(AuthError::StorageError(_))));
+    }
+
+    /// Hashes stored by earlier releases (argon2 0.5) must keep verifying after
+    /// a dependency upgrade, or every existing user is locked out.
+    #[test]
+    fn verifies_hashes_from_earlier_releases() {
+        for hash in [
+            "$argon2id$v=19$m=256,t=1,p=1$NyTB84tGLH0Oen91kYJPuQ$SYQxmMi9nBv98mkgri5/OS7MV5hheWeTYMLLN5M+UVk",
+            "$argon2id$v=19$m=65536,t=3,p=4$7TiDByc9ViKJRR3TsM4o3Q$YcjL72b5+GKa5XHToeBLpmWTKBkASVCkk7apFR05WY4",
+        ] {
+            assert!(verify_password("correct horse", hash).is_ok());
+            assert!(verify_password("wrong horse", hash).is_err());
+        }
     }
 }

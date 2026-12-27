@@ -2854,6 +2854,7 @@ mod tests {
             local_records: vec![],
             interface_blocklists: vec![],
             manage_firewall: true,
+            ..DnsConfig::default()
         }
     }
 
@@ -3084,6 +3085,7 @@ mod tests {
             local_records: vec![],
             interface_blocklists: vec![],
             manage_firewall: true,
+            ..crate::config::models::DnsConfig::default()
         });
         assert!(store.validate(&cfg).is_err());
 

@@ -45,8 +45,19 @@ mod utils;
 use config::models::{Dhcp6Config, DhcpConfig, DnsConfig, SystemSettings};
 use state::AppState;
 
+/// Select the process-wide rustls crypto provider.
+///
+/// Both `ring` and `aws-lc-rs` end up compiled in through our dependencies, so
+/// rustls cannot choose one itself and panics when the management HTTPS
+/// listener builds its config. An already installed provider is left in place.
+fn install_crypto_provider() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    install_crypto_provider();
+
     // Handle one-shot subcommands before starting the server.
     let args: Vec<String> = env::args().collect();
     if args.get(1).map(String::as_str) == Some("init-admin") {
@@ -559,5 +570,22 @@ fn default_dhcp6_cfg() -> Dhcp6Config {
         enabled: false,
         interface: String::new(),
         scopes: vec![],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn management_https_config_loads() {
+        install_crypto_provider();
+        let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+        RustlsConfig::from_pem(
+            cert.cert.pem().into_bytes(),
+            cert.signing_key.serialize_pem().into_bytes(),
+        )
+        .await
+        .unwrap();
     }
 }
